@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "obsbox"
+version = "0.1.0"
+requires-python = ">=3.13"
+
+[project.scripts]
+q = "obsbox.promq:main"
+promql-eval = "obsbox.promeval:cli"
+stand = "obsbox.stand:main"
+
+[tool.setuptools]
+packages = ["obsbox"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "UP", "C4", "RET", "ANN", "DTZ", "BLE", "ERA", "S602", "S608"]
+ignore = ["ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ANN001"]
