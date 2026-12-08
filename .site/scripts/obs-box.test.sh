@@ -68,15 +68,16 @@ case "$out" in *"FAIL PromQL: bad"*) ok "verify: FAIL PromQL: bad" ;; *) bad "ve
 bash "$script" verify "$tmp/nopromql.md" >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 1 ]; then ok "verify: нет PromQL-блоков -> 1"; else bad "verify без PromQL rc=$rc"; fi
 
-# smoke: все цели Prometheus живы. Первый скрейп ждём до 60 с.
-smoke=""
+# smoke: ровно шесть ожидаемых job с up == 1. Первый скрейп ждём до 60 с.
+expected="cadvisor loadgen payments payments-multi payments-multi-broken prometheus"
+got=""
 for _ in $(seq 1 30); do
-  smoke="$(docker compose -p obs-lab -f "$here/../../Labs/obs-lab/compose.yaml" exec -T box \
-    q 'count(up == 0) or vector(0)' 2>&1)"
-  case "$smoke" in *" 0") break ;; esac
+  got="$(docker compose -p obs-lab -f "$here/../../Labs/obs-lab/compose.yaml" exec -T box \
+    q 'count by (job) (up == 1)' 2>&1 | sed -n 's/.*job="\([^"]*\)".*/\1/p' | sort | tr '\n' ' ')"
+  got="${got% }"
+  [ "$got" = "$expected" ] && break
   sleep 2
 done
-total="$(docker compose -p obs-lab -f "$here/../../Labs/obs-lab/compose.yaml" exec -T box q 'count(up)' 2>&1)"
-case "$smoke" in *" 0") ok "smoke: нет целей с up == 0 ($total)" ;; *) bad "smoke: $smoke / $total" ;; esac
+if [ "$got" = "$expected" ]; then ok "smoke: up == 1 у всех целей ($got)"; else bad "smoke: ожидали [$expected], up == 1 у [$got]"; fi
 
 exit "$fail"
