@@ -125,6 +125,10 @@ const sidebar = [
           page('Бэкенд/Очереди/Celery'),
         ],
       },
+      {
+        label: 'Observability',
+        items: pages('Бэкенд/Observability', ['Типы метрик Prometheus']),
+      },
     ],
   },
   { label: 'Linux', items: pages('Linux', ['Linux', 'Процессы в Linux', 'Сигналы в Linux', 'Память в Linux', 'Файлы и дескрипторы', 'Ввод-вывод и сеть', 'Контейнеры изнутри']) },

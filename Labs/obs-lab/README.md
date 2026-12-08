@@ -16,6 +16,8 @@
 | `docker-proxy` | узкий allowlist Docker API для `stand` | нет |
 | `box` | `q`, `promql-eval`, `stand`, `promtool`, `curl`, `jq` | нет |
 
+У `payments` задан лимит `cpus: 0.25` и `mem_limit: 256m`: без лимита CPU cAdvisor не отдаёт `container_cpu_cfs_*`, и троттлинг не виден.
+
 Переключатели `stand config` действуют только на одиночный `payments`; `payments-multi*` показывают лишь multiprocess-метрики.
 
 ## Команды (из корня репозитория)
