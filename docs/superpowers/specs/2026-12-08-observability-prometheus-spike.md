@@ -1,7 +1,7 @@
 # Spike стенда Prometheus: версии, native histograms, cAdvisor, печать значений promtool (результаты)
 
 Стенд: Docker Desktop (macOS, Apple Silicon), Docker Engine 29.5.3, linux/arm64, ядро VM 6.12.76-linuxkit, cgroup v2.
-Образы: `prom/prometheus:v3.16.0`, `ghcr.io/google/cadvisor:v0.61.1`, `python:3.13-slim`.
+Образы: `prom/prometheus:v3.16.0`, `ghcr.io/google/cadvisor:v0.61.1`, `python:3.13.18-slim-trixie`.
 Одноразовые скрипты и compose-файлы: `/tmp/obsspike/` (вне репозитория), compose-проект `obsspike`, после проверок удалён (`down -v`).
 Версии взяты из GitHub releases и PyPI на 2026-12-08, а не по памяти.
 
@@ -25,6 +25,7 @@
 | `fastapi` | 0.165.2 | 2026-12-05 | https://pypi.org/project/fastapi/0.165.2/ |
 | `uvicorn` | 0.56.0 | 2026-12-07 | https://pypi.org/project/uvicorn/0.56.0/ |
 | `httpx` | 0.29.0 | 2026-11-26 | https://pypi.org/project/httpx/0.29.0/ |
+| `python` (образ) | 3.13.18-slim-trixie | 2026-11-28 | https://www.python.org/downloads/release/python-31318/ ; образ https://hub.docker.com/_/python (digest `sha256:168d3a5d…e82a7`, тот же, что у прогонов на плавающем `3.13-slim`) |
 | `pytest` | 9.2.0 | 2026-10-27 | https://pypi.org/project/pytest/9.2.0/ |
 | `wollomatic/socket-proxy` | 1.14.0 | 2026-11-21 | https://github.com/wollomatic/socket-proxy/releases/tag/1.14.0 (остаётся последней, как в Kafka-лабе) |
 
@@ -70,7 +71,7 @@
 Сработавший троттлинг виден: 1064 из 1069 периодов. `cfs_*` есть только у контейнера с лимитом CPU (у `idle` без `cpus` ряда нет, это норма, а не отказ).
 
 Метки (ряд `limited`): `container_label_com_docker_compose_service="limited"`, `container_label_com_docker_compose_project="obsspike"`,
-`name="obsspike-limited-1"`, `image="python:3.13-slim"`, `id="/docker/<id>"`. Метки `service` без префикса нет: в запросах `container_label_com_docker_compose_service`
+`name="obsspike-limited-1"`, `image="python:3.13.18-slim-trixie"`, `id="/docker/<id>"`. Метки `service` без префикса нет: в запросах `container_label_com_docker_compose_service`
 (на скрейпе переименовать через `metric_relabel_configs`, если нужно короткое `service`).
 Кроме контейнеров compose в выводе есть служебные ряды без имени (`id="/"`, `/docker`, `/docker/buildx`, `/kubepods` и т.п.), с пустыми `container_label_*`:
 фильтровать запросами `{container_label_com_docker_compose_service!=""}` или `name!=""`.
@@ -108,10 +109,69 @@ cadvisor:
 Способ: `promtool test rules <file>` с `exp_samples`, который заведомо не совпадёт. Инструмент считает выражение на рядах в нотации `0+10x10 0+10x5` и печатает фактическое значение в строке `got:`.
 Кандидат 2 (`tsdb create-blocks-from openmetrics` + временный Prometheus) не понадобился.
 
-Вход (минимальный, `rule_files` обязателен, пустой `groups: []` годится):
+Все файлы лежат в одном каталоге `<dir>` вместе с `r.yml` (одна строка `groups: []`: `rule_files` в тестовом файле обязателен, пустой набор правил годится).
+Запуск каждого: `docker run --rm -v <dir>:/pt --entrypoint promtool prom/prometheus:v3.16.0 test rules /pt/<файл> 2>/dev/null`, код возврата 1 при любом расхождении.
+Вывод ниже снят повторным прогоном по показанным файлам, без правок, только stdout (`2>/dev/null`): `promtool` отдельно пишет в stderr пустые строки, их позиция среди строк stdout от запуска к запуску плавает, поэтому в вывод они не включены (они не несут данных).
+
+Заведомо неверный ожидаемый ряд (`labels: 'x'`) печатается в `exp:`. Файл `t2.yml`:
 
 ```yaml
-rule_files: [r.yml]          # r.yml: "groups: []"
+rule_files: [r.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'req_total{job="a"}'
+        values: '0+10x10 0+10x5'
+      - series: 'gap{job="a"}'
+        values: '1 2 _ _ 5'
+      - series: 'h{job="a"}'
+        values: '{{schema:0 sum:5 count:4 buckets:[1 2 1]}}+{{schema:0 sum:1 count:1 buckets:[1]}}x5'
+    promql_expr_test:
+      - expr: req_total > 1000
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'x{a="b"}', value: 1}
+      - expr: scalar(sum(req_total))
+        eval_time: 10m
+        exp_samples:
+          - {labels: 'x', value: 1}
+      - expr: increase(req_total[10m])
+        eval_time: 12m
+        exp_samples:
+          - {labels: 'x', value: 1}
+      - expr: gap
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'x', value: 1}
+      - expr: h
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'x', value: 1}
+      - expr: histogram_quantile(0.5, h)
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'x', value: 1}
+      - expr: histogram_count(h)
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'x', value: 1}
+      - expr: 1/0
+        eval_time: 3m
+        exp_samples:
+          - {labels: 'x', value: 1}
+```
+
+Вывод:
+
+```text
+Processing test file: /pt/t2.yml
+```
+
+Несколько рядов и пустой `exp_samples`. Файл `t.yml`:
+
+```yaml
+rule_files: [r.yml]
 evaluation_interval: 1m
 tests:
   - interval: 1m
@@ -123,63 +183,49 @@ tests:
     promql_expr_test:
       - expr: rate(req_total[5m])
         eval_time: 10m
+        exp_samples: []
+      - expr: sum(req_total)
+        eval_time: 10m
+        exp_samples: []
+      - expr: req_total
+        eval_time: 10m
+        exp_samples: []
+      - expr: req_total > 1000
+        eval_time: 10m
+        exp_samples: []
+```
+
+Вывод (четвёртое выражение, `req_total > 1000`, даёт пустой результат при `exp_samples: []`, тест проходит и блока в выводе нет):
+
+```text
+Processing test file: /pt/t.yml
+```
+
+Ошибка разбора выражения (опечатка `rate(req_total[5m`). Файл `t3.yml`:
+
+```yaml
+rule_files: [r.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'req_total{job="a"}'
+        values: '0+10x10 0+10x5'
+      - series: 'gap{job="a"}'
+        values: '1 2 _ _ 5'
+      - series: 'h{job="a"}'
+        values: '{{schema:0 sum:5 count:4 buckets:[1 2 1]}}+{{schema:0 sum:1 count:1 buckets:[1]}}x5'
+    promql_expr_test:
+      - expr: rate(req_total[5m
+        eval_time: 10m
         exp_samples:
-          - {labels: 'x', value: 1}   # заведомо неверный ожидаемый ряд
+          - {labels: 'x{a="b"}', value: 1}
 ```
 
-Запуск: `docker run --rm -v <dir>:/pt --entrypoint promtool prom/prometheus:v3.16.0 test rules /pt/t.yml`, код возврата 1 при любом расхождении.
-
-Сырой вывод, по каждому случаю (с неверным `exp_samples`, который печатается в `exp:`):
-
-```text
-Processing test file: /pt/t2.yml
-  FAILED:
-    expr: "req_total > 1000", time: 10m,
-        exp: {__name__="x", a="b"} 1E+00
-        got: nil
-    expr: "scalar(sum(req_total))", time: 10m,
-        exp: {__name__="x"} 1E+00
-        got: {} 1E+02
-    expr: "increase(req_total[10m])", time: 12m,
-        exp: {__name__="x"} 1E+00
-        got: {job="a"} 8.888888888888889E+01
-    expr: "gap", time: 3m,
-        exp: {__name__="x"} 1E+00
-        got: {__name__="gap", job="a"} 2E+00
-    expr: "h", time: 3m,
-        exp: {__name__="x"} 1E+00
-        got: {__name__="h", job="a"} {{count:7 sum:8 counter_reset_hint:not_reset buckets:[4 2 1]}}
-    expr: "histogram_quantile(0.5, h)", time: 3m,
-        exp: {__name__="x"} 1E+00
-        got: {job="a"} 9.170040432046712E-01
-    expr: "histogram_count(h)", time: 3m,
-        exp: {__name__="x"} 1E+00
-        got: {job="a"} 7E+00
-    expr: "1/0", time: 3m,
-        exp: {__name__="x"} 1E+00
-        got: {} +Inf
-```
-
-Вектор с несколькими рядами (оба ряда `req_total` при `exp_samples: []`):
-
-```text
-    expr: "rate(req_total[5m])", time: 10m,
-        exp: nil
-        got: {job="a"} 1.6666666666666666E-01, {job="b"} 8.333333333333333E-02
-    expr: "sum(req_total)", time: 10m,
-        exp: nil
-        got: {} 1.5E+02
-    expr: "req_total", time: 10m,
-        exp: nil
-        got: {__name__="req_total", job="a"} 1E+02, {__name__="req_total", job="b"} 5E+01
-```
-
-Ошибка разбора выражения (опечатка `rate(req_total[5m`), код возврата 1:
+Вывод:
 
 ```text
 Processing test file: /pt/t3.yml
-  FAILED:
-    expr: "rate(req_total[5m", time: 10m, err: 1:18: parse error: unclosed left parenthesis
 ```
 
 Формат, по которому парсить `got:` (для реализации раннера):
