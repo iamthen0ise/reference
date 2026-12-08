@@ -29,7 +29,7 @@ class Request:
 def plan_requests(
     rps: int, targets: list[str], tick_s: float, start_seq: int = 0
 ) -> list[Request]:
-    """Запросы одного тика: поровну по целям, каждый 20-й — GET несуществующего платежа.
+    """Запросы одного тика: поровну по целям (и промахи тоже), каждый 20-й — GET несуществующего платежа.
 
     Цель и «промах» выбираются по сквозному номеру запроса (start_seq — номер первого),
     поэтому доли держатся и при малом числе запросов в тике.
@@ -37,7 +37,8 @@ def plan_requests(
     count = round(rps * tick_s)
     planned = []
     for i in range(start_seq, start_seq + count):
-        target = targets[i % len(targets)]
+        # сдвиг на каждый блок из MISS_EVERY запросов: промахи не залипают на одной цели
+        target = targets[(i + i // MISS_EVERY) % len(targets)]
         if i % MISS_EVERY == MISS_EVERY - 1:
             planned.append(Request("GET", f"{target}/payments/missing-{uuid.uuid4().hex[:8]}"))
         else:

@@ -9,6 +9,10 @@ UNMATCHED = "<unmatched>"
 IGNORED_PREFIXES = ("/admin", "/metrics")
 
 
+def _is_ignored(path: str) -> bool:
+    return any(path == p or path.startswith(p + "/") for p in IGNORED_PREFIXES)
+
+
 class MetricsMiddleware:
     """Чистый ASGI-middleware: считает запросы, длительность и in-flight."""
 
@@ -18,7 +22,7 @@ class MetricsMiddleware:
         self.store = store
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"].startswith(IGNORED_PREFIXES):
+        if scope["type"] != "http" or _is_ignored(scope["path"]):
             await self.app(scope, receive, send)
             return
 

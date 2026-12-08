@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 
 from obsbox import promq
 
@@ -56,3 +57,18 @@ def test_q_run_prints(capsys) -> None:
     )
     assert promq.run(["up", "--round", "1"], client) == 0
     assert capsys.readouterr().out == '{job="a"} 1\n'
+
+
+@pytest.mark.parametrize("raw", ["NaN", "+Inf", "-Inf"])
+def test_q_non_finite_values_keep_prometheus_spelling(raw: str) -> None:
+    assert promq.format_value(raw, 3) == raw
+
+
+def test_q_matrix_result_is_unsupported(capsys) -> None:
+    body = json.dumps({"status": "success", "data": {"resultType": "matrix", "result": []}})
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, text=body)),
+        base_url="http://prom",
+    )
+    assert promq.run(["up[5m]"], client) == 1
+    assert "unsupported resultType: matrix" in capsys.readouterr().err

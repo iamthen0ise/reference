@@ -106,3 +106,24 @@ def test_create_payment_then_get(client: TestClient) -> None:
     assert created.json()["status"] == "paid"
 
     assert client.get(f"/payments/{created.json()['id']}").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/administrators", "/metrics-v2"])
+def test_paths_sharing_ignored_prefix_text_are_still_counted(
+    client: TestClient, registry: CollectorRegistry, path: str
+) -> None:
+    client.get(path)
+
+    labels = {"method": "GET", "route": "<unmatched>", "status": "404"}
+    assert registry.get_sample_value("http_requests_total", labels) == 1
+
+
+def test_admin_and_metrics_paths_are_not_counted(
+    client: TestClient, registry: CollectorRegistry
+) -> None:
+    client.get("/admin/config")
+    client.get("/metrics")
+
+    for route in ("/admin/config", "/metrics"):
+        labels = {"method": "GET", "route": route, "status": "200"}
+        assert registry.get_sample_value("http_requests_total", labels) is None

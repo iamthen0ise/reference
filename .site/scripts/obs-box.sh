@@ -81,7 +81,7 @@ split_promql() {
       if (pending) { file = ENVIRON["PB_DIR"] "/exp." pending; printf "" > file; pending = 0; out = 1 } else skip = 1
       next
     }
-    line ~ /^```/ { skip = 1 }
+    line ~ /^```/ { pending = 0; skip = 1 }
   ' "$page"
 }
 

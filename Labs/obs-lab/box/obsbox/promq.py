@@ -1,6 +1,7 @@
 """q EXPR [--round N]: instant-запрос к Prometheus стенда и печать строк `{метки} значение`."""
 
 import argparse
+import math
 import os
 import sys
 
@@ -9,6 +10,7 @@ import httpx
 EMPTY = "(пусто)"
 DEFAULT_ROUND = 3
 TIMEOUT_S = 10.0
+SUPPORTED_TYPES = ("vector", "scalar", "string")
 
 
 def format_value(raw: str, ndigits: int) -> str:
@@ -17,6 +19,8 @@ def format_value(raw: str, ndigits: int) -> str:
         number = float(raw)
     except ValueError:
         return raw
+    if not math.isfinite(number):
+        return raw  # Prometheus печатает NaN, +Inf, -Inf
     text = f"{number:.{ndigits}f}"
     if "." in text:
         text = text.rstrip("0").rstrip(".")
@@ -57,6 +61,10 @@ def run(argv: list[str], client: httpx.Client) -> int:
         return 1
     if payload.get("status") != "success":
         print(f"q: {payload.get('error', response.status_code)}", file=sys.stderr)
+        return 1
+    result_type = payload.get("data", {}).get("resultType")
+    if result_type not in SUPPORTED_TYPES:
+        print(f"q: unsupported resultType: {result_type}", file=sys.stderr)
         return 1
     print("\n".join(render(payload, args.ndigits)))
     return 0

@@ -21,6 +21,7 @@ ACTIONS = ("stop", "start", "restart")
 ADMIN_RESET = ("payments", "loadgen")
 PROJECT_LABEL = "com.docker.compose.project"
 SERVICE_LABEL = "com.docker.compose.service"
+ONEOFF_LABEL = "com.docker.compose.oneoff"
 CONTAINER_ID = re.compile(r"[0-9a-f]{12,64}")
 STOP_TIMEOUT_SEC = 10
 HTTP_TIMEOUT_S = 30.0
@@ -46,6 +47,7 @@ def select_container(containers: list[dict], project: str, service: str) -> str:
         if isinstance(c.get("Labels"), dict)
         and c["Labels"].get(PROJECT_LABEL) == project
         and c["Labels"].get(SERVICE_LABEL) == service
+        and c["Labels"].get(ONEOFF_LABEL) != "True"  # забытый `compose run` не считается
     ]
     if len(matches) != 1:
         raise LookupError(f"контейнеров сервиса {service} в проекте {project}: {len(matches)}, нужен один")

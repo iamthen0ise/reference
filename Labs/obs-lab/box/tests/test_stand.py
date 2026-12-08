@@ -151,3 +151,12 @@ def test_load_body_and_config_parse() -> None:
     with pytest.raises(ValueError):
         stand.parse_config(["evil=1"])
     json.dumps(stand.load_body(0, ["payments"]))
+
+
+def test_select_container_ignores_oneoff_containers() -> None:
+    oneoff = _c("c" * 64, "payments")
+    oneoff["Labels"]["com.docker.compose.oneoff"] = "True"
+    regular = _c("a" * 64, "payments")
+    regular["Labels"]["com.docker.compose.oneoff"] = "False"
+
+    assert stand.select_container([oneoff, regular], PROJECT, "payments") == "a" * 64

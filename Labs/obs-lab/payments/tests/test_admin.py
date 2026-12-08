@@ -40,3 +40,12 @@ def test_reset_restores_defaults(client: TestClient) -> None:
     response = client.post("/admin/reset")
 
     assert response.json() == {"bank_delay_ms": 20, "bank_error_rate": 0.0, "label_mode": "route"}
+
+
+def test_reset_clears_stored_payments(client: TestClient) -> None:
+    payment_id = client.post("/payments", json={"amount": 100, "currency": "USD"}).json()["id"]
+    assert client.get(f"/payments/{payment_id}").status_code == 200
+
+    client.post("/admin/reset")
+
+    assert client.get(f"/payments/{payment_id}").status_code == 404

@@ -1,3 +1,4 @@
 -r requirements.txt
 pytest==9.2.0
+# нужен starlette.testclient (fastapi.testclient); имя httpx2 — не опечатка
 httpx2==2.18.1

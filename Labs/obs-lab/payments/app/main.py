@@ -83,6 +83,7 @@ def create_app(store: ConfigStore, metrics: Metrics) -> FastAPI:
 
     @app.post("/admin/reset")
     async def reset_config() -> dict:
+        payments.clear()
         return asdict(store.reset())
 
     return app

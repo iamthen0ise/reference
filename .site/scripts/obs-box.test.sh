@@ -46,6 +46,21 @@ echo live
 ${fence}
 MD
 
+cat > "$tmp/stale.md" <<MD
+# page
+${fence}sh title="PromQL: stale"
+echo "{a=\"1\"} 2"
+${fence}
+
+${fence}text title="Другое"
+не вывод
+${fence}
+
+${fence}text title="Вывод"
+{a="1"} 2
+${fence}
+MD
+
 if ! bash "$script" up >"$tmp/up.log" 2>&1; then
   cat "$tmp/up.log"; bad "up"; exit 1
 fi
@@ -68,6 +83,10 @@ case "$out" in *"FAIL PromQL: bad"*) ok "verify: FAIL PromQL: bad" ;; *) bad "ve
 bash "$script" verify "$tmp/nopromql.md" >/dev/null 2>&1; rc=$?
 if [ "$rc" -eq 1 ]; then ok "verify: нет PromQL-блоков -> 1"; else bad "verify без PromQL rc=$rc"; fi
 
+out="$(bash "$script" verify "$tmp/stale.md" 2>&1)"; rc=$?
+if [ "$rc" -eq 1 ]; then ok "verify: чужой «Вывод» не привязывается -> 1"; else bad "verify stale: rc=$rc"; fi
+case "$out" in *"нет блока «Вывод»"*) ok "verify: нет блока «Вывод» после промежуточного блока" ;; *) bad "verify stale: $out" ;; esac
+
 # smoke: ровно шесть ожидаемых job с up == 1. Первый скрейп ждём до 60 с.
 expected="cadvisor loadgen payments payments-multi payments-multi-broken prometheus"
 got=""
@@ -84,7 +103,7 @@ if [ "$got" = "$expected" ]; then ok "smoke: up == 1 у всех целей ($go
 # verify по дизайну отвечает на них кодом 1, а у «Типы метрик Prometheus» синтетических блоков нет.
 root="$here/../.."
 for page in "$root"/Бэкенд/Observability/*.md; do
-  grep -Eq '^```(sh|python) title="PromQL: .*"$' "$page" || continue
+  grep -Eq '^```(sh|python) title="PromQL: .*"[[:space:]]*$' "$page" || continue
   name="$(basename "$page" .md)"
   if bash "$script" verify "$page" >"$tmp/verify.log" 2>&1; then ok "verify страницы: $name"; else cat "$tmp/verify.log"; bad "verify страницы: $name"; fi
 done

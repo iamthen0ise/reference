@@ -127,6 +127,7 @@ services:
   # Бокс: q, promql-eval, stand, promtool, curl, jq. Портов наружу нет; команды — через docker compose exec box.
   box:
     build: ./box
+    init: true  # PID 1 — не `sleep infinity`: SIGTERM доходит, down не ждёт 10 с
     restart: unless-stopped
     depends_on:
       docker-proxy:
