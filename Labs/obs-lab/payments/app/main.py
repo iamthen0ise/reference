@@ -88,6 +88,9 @@ def create_app(store: ConfigStore, metrics: Metrics) -> FastAPI:
     return app
 
 
+# Состояние (ConfigStore, payments) живёт в процессе: при `uvicorn --workers N` /admin/config
+# попадёт только в один воркер. Переключатели рассчитаны на одиночный `payments`;
+# сервисы payments-multi* нужны лишь для показа multiprocess-метрик.
 # В multiprocess-режиме значения лежат в файлах PROMETHEUS_MULTIPROC_DIR, реестр только описывает метрики;
 # в одиночном режиме общий REGISTRY даёт ещё process_* и python_*.
 app = create_app(ConfigStore(), build_metrics(REGISTRY))

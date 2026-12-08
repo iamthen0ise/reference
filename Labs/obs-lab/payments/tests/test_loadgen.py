@@ -37,3 +37,32 @@ def test_plan_has_about_five_percent_missing_gets() -> None:
 
 def test_plan_zero_rps_is_empty() -> None:
     assert plan_requests(0, ["http://a"], 0.1) == []
+
+
+def test_plan_over_many_low_rps_ticks_keeps_miss_rate_and_split() -> None:
+    targets = ["http://a", "http://b"]
+    planned = []
+    seq = 0
+    for _ in range(20):  # 2 секунды тиков по 0.1 с при 50 rps: по 5 запросов в тике
+        tick = plan_requests(50, targets, 0.1, seq)
+        seq += len(tick)
+        planned += tick
+
+    assert len(planned) == 100
+    assert sum(r.method == "GET" for r in planned) == 5
+    assert sum(r.url.startswith("http://a/") for r in planned) == 50
+
+
+def test_non_url_target_gives_422() -> None:
+    client = TestClient(create_app())
+
+    assert client.put("/admin/load", json={"targets": ["not a url"]}).status_code == 422
+    assert client.put("/admin/load", json={"targets": ["ftp://x"]}).status_code == 422
+
+
+def test_target_trailing_slash_is_stripped() -> None:
+    client = TestClient(create_app())
+
+    response = client.put("/admin/load", json={"targets": ["http://a:8000/"]})
+
+    assert response.json()["targets"] == ["http://a:8000"]
