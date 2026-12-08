@@ -80,4 +80,13 @@ for _ in $(seq 1 30); do
 done
 if [ "$got" = "$expected" ]; then ok "smoke: up == 1 у всех целей ($got)"; else bad "smoke: ожидали [$expected], up == 1 у [$got]"; fi
 
+# verify по страницам блока 1 из vault (нужен поднятый стенд). Страницы без блоков `PromQL:` пропускаем:
+# verify по дизайну отвечает на них кодом 1, а у «Типы метрик Prometheus» синтетических блоков нет.
+root="$here/../.."
+for page in "$root"/Бэкенд/Observability/*.md; do
+  grep -q 'title="PromQL:' "$page" || continue
+  name="$(basename "$page" .md)"
+  if bash "$script" verify "$page" >"$tmp/verify.log" 2>&1; then ok "verify страницы: $name"; else cat "$tmp/verify.log"; bad "verify страницы: $name"; fi
+done
+
 exit "$fail"
