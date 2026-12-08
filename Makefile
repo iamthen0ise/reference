@@ -1,4 +1,4 @@
-.PHONY: init run build check test pglab-up pglab-down kafkalab-up kafkalab-down kafkalab-test kafkalab-run obslab-up obslab-down check-vault check-dist check-browser init-browser sql-up sql-run sql-block sql-bg sql-psql sql-down sql-test linux-up linux-block linux-shell linux-down linux-test k8s-up k8s-block k8s-down k8s-test
+.PHONY: init run build check test pglab-up pglab-down kafkalab-up kafkalab-down kafkalab-test kafkalab-run obslab-up obslab-down obslab-block obslab-shell obslab-verify obslab-test check-vault check-dist check-browser init-browser sql-up sql-run sql-block sql-bg sql-psql sql-down sql-test linux-up linux-block linux-shell linux-down linux-test k8s-up k8s-block k8s-down k8s-test
 
 PREVIEW_PORT ?= 4329
 PLAYWRIGHT_INSTALL_FLAGS ?=
@@ -86,6 +86,24 @@ obslab-up:
 
 obslab-down:
 	docker compose -p obs-lab -f Labs/obs-lab/compose.yaml down -v
+
+# Блок страницы — в боксе стенда; verify сверяет синтетические `PromQL: *` с блоками «Вывод».
+obslab-block:
+	@test -n "$(PAGE)" -a -n "$(TITLE)" || { echo "usage: make obslab-block PAGE=\"Бэкенд/Observability/<page>.md\" TITLE=\"<name>\"" >&2; exit 2; }
+	bash .site/scripts/obs-box.sh block "$(PAGE)" "$(TITLE)"
+
+obslab-shell:
+	bash .site/scripts/obs-box.sh shell
+
+obslab-verify:
+	@test -n "$(PAGE)" || { echo "usage: make obslab-verify PAGE=\"Бэкенд/Observability/<page>.md\"" >&2; exit 2; }
+	bash .site/scripts/obs-box.sh verify "$(PAGE)"
+
+# Тесты payments и бокса в их образах, затем obs-box.test.sh (сам поднимает и гасит стенд).
+obslab-test:
+	docker compose -p obs-lab -f Labs/obs-lab/compose.yaml run --rm --build --no-deps payments python -m pytest -q
+	docker compose -p obs-lab -f Labs/obs-lab/compose.yaml run --rm --build --no-deps box python -m pytest -q
+	bash .site/scripts/obs-box.test.sh
 
 # Прогон демонстраций страниц «Linux» в контейнере с Debian (образ из .site/linux-box).
 linux-up:
