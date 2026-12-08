@@ -25,7 +25,7 @@
 | `fastapi` | 0.165.2 | 2026-12-05 | https://pypi.org/project/fastapi/0.165.2/ |
 | `uvicorn` | 0.56.0 | 2026-12-07 | https://pypi.org/project/uvicorn/0.56.0/ |
 | `httpx` | 0.29.0 | 2026-11-26 | https://pypi.org/project/httpx/0.29.0/ |
-| `python` (образ) | 3.13.18-slim-trixie | 2026-11-28 | https://www.python.org/downloads/release/python-31318/ ; образ https://hub.docker.com/_/python (digest `sha256:168d3a5d…e82a7`, тот же, что у прогонов на плавающем `3.13-slim`) |
+| `python` (образ) | 3.13.18-slim-trixie | 2026-11-28 | https://www.python.org/downloads/release/python-31318/ ; образ https://hub.docker.com/_/python (digest `sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7`, тот же, что у прогонов на плавающем `3.13-slim`) |
 | `pytest` | 9.2.0 | 2026-10-27 | https://pypi.org/project/pytest/9.2.0/ |
 | `wollomatic/socket-proxy` | 1.14.0 | 2026-11-21 | https://github.com/wollomatic/socket-proxy/releases/tag/1.14.0 (остаётся последней, как в Kafka-лабе) |
 
@@ -71,7 +71,7 @@
 Сработавший троттлинг виден: 1064 из 1069 периодов. `cfs_*` есть только у контейнера с лимитом CPU (у `idle` без `cpus` ряда нет, это норма, а не отказ).
 
 Метки (ряд `limited`): `container_label_com_docker_compose_service="limited"`, `container_label_com_docker_compose_project="obsspike"`,
-`name="obsspike-limited-1"`, `image="python:3.13.18-slim-trixie"`, `id="/docker/<id>"`. Метки `service` без префикса нет: в запросах `container_label_com_docker_compose_service`
+`name="obsspike-limited-1"`, `image="python:3.13-slim"` (так было при проверке; позже образ закреплён как `python:3.13.18-slim-trixie` с тем же digest, поэтому в стенде с пином метка будет `python:3.13.18-slim-trixie`), `id="/docker/<id>"`. Метки `service` без префикса нет: в запросах `container_label_com_docker_compose_service`
 (на скрейпе переименовать через `metric_relabel_configs`, если нужно короткое `service`).
 Кроме контейнеров compose в выводе есть служебные ряды без имени (`id="/"`, `/docker`, `/docker/buildx`, `/kubepods` и т.п.), с пустыми `container_label_*`:
 фильтровать запросами `{container_label_com_docker_compose_service!=""}` или `name!=""`.
@@ -110,8 +110,10 @@ cadvisor:
 Кандидат 2 (`tsdb create-blocks-from openmetrics` + временный Prometheus) не понадобился.
 
 Все файлы лежат в одном каталоге `<dir>` вместе с `r.yml` (одна строка `groups: []`: `rule_files` в тестовом файле обязателен, пустой набор правил годится).
-Запуск каждого: `docker run --rm -v <dir>:/pt --entrypoint promtool prom/prometheus:v3.16.0 test rules /pt/<файл> 2>/dev/null`, код возврата 1 при любом расхождении.
-Вывод ниже снят повторным прогоном по показанным файлам, без правок, только stdout (`2>/dev/null`): `promtool` отдельно пишет в stderr пустые строки, их позиция среди строк stdout от запуска к запуску плавает, поэтому в вывод они не включены (они не несут данных).
+Запуск каждого: `docker run --rm -v <dir>:/pt --entrypoint promtool prom/prometheus:v3.16.0 test rules /pt/<файл> 2>&1 >/dev/null`, код возврата 1 при любом расхождении.
+Потоки: **результат (блоки `FAILED:`, `expr:`, `exp:`, `got:` и строки `err:`) `promtool` пишет в stderr**. В stdout только строка `Processing test file: <путь>` и пустые строки, значений там нет.
+Поэтому раннер читает stderr (редирект `2>&1 >/dev/null` оставляет только его; при `2>&1` без `>/dev/null` пустые строки stdout перемешиваются со stderr непредсказуемо).
+Вывод ниже — stderr, снятый повторным прогоном по показанным файлам, без правок; завершающие пустые строки опущены. Три прогона подряд дали одинаковый результат (md5 совпал).
 
 Заведомо неверный ожидаемый ряд (`labels: 'x'`) печатается в `exp:`. Файл `t2.yml`:
 
@@ -165,7 +167,31 @@ tests:
 Вывод:
 
 ```text
-Processing test file: /pt/t2.yml
+  FAILED:
+    expr: "req_total > 1000", time: 10m,
+        exp: {__name__="x", a="b"} 1E+00
+        got: nil
+    expr: "scalar(sum(req_total))", time: 10m,
+        exp: {__name__="x"} 1E+00
+        got: {} 1E+02
+    expr: "increase(req_total[10m])", time: 12m,
+        exp: {__name__="x"} 1E+00
+        got: {job="a"} 8.888888888888889E+01
+    expr: "gap", time: 3m,
+        exp: {__name__="x"} 1E+00
+        got: {__name__="gap", job="a"} 2E+00
+    expr: "h", time: 3m,
+        exp: {__name__="x"} 1E+00
+        got: {__name__="h", job="a"} {{count:7 sum:8 counter_reset_hint:not_reset buckets:[4 2 1]}}
+    expr: "histogram_quantile(0.5, h)", time: 3m,
+        exp: {__name__="x"} 1E+00
+        got: {job="a"} 9.170040432046712E-01
+    expr: "histogram_count(h)", time: 3m,
+        exp: {__name__="x"} 1E+00
+        got: {job="a"} 7E+00
+    expr: "1/0", time: 3m,
+        exp: {__name__="x"} 1E+00
+        got: {} +Inf
 ```
 
 Несколько рядов и пустой `exp_samples`. Файл `t.yml`:
@@ -198,7 +224,16 @@ tests:
 Вывод (четвёртое выражение, `req_total > 1000`, даёт пустой результат при `exp_samples: []`, тест проходит и блока в выводе нет):
 
 ```text
-Processing test file: /pt/t.yml
+  FAILED:
+    expr: "rate(req_total[5m])", time: 10m,
+        exp: nil
+        got: {job="a"} 1.6666666666666666E-01, {job="b"} 8.333333333333333E-02
+    expr: "sum(req_total)", time: 10m,
+        exp: nil
+        got: {} 1.5E+02
+    expr: "req_total", time: 10m,
+        exp: nil
+        got: {__name__="req_total", job="a"} 1E+02, {__name__="req_total", job="b"} 5E+01
 ```
 
 Ошибка разбора выражения (опечатка `rate(req_total[5m`). Файл `t3.yml`:
@@ -225,17 +260,19 @@ tests:
 Вывод:
 
 ```text
-Processing test file: /pt/t3.yml
+  FAILED:
+    expr: "rate(req_total[5m", time: 10m, err: 1:18: parse error: unclosed left parenthesis
 ```
 
 Формат, по которому парсить `got:` (для реализации раннера):
 
+- Всё ниже — про stderr (см. выше); stdout не разбирать.
 - Блок на выражение: строка `    expr: "<expr>", time: <t>,`, затем `        exp: ...` и `        got: ...` (8 пробелов). Ошибка вместо `exp/got`: та же первая строка, но заканчивается на `, err: <текст>` (одна строка).
 - `got:` — всегда одна строка. Ряды разделены `, ` (запятая с пробелом): `{labels} value, {labels} value`. Метки в `{...}`, без `__name__` у результата функций и агрегаций (`rate`, `sum`, `histogram_quantile`), с `__name__` у голого селектора.
   Значение с запятой внутри метки сломает наивное разбиение по `, `: разбирать от `}` до пробела, либо не использовать такие метки на синтетике.
 - Скаляр (`scalar(...)`, `1/0`) печатается как вектор без меток: `got: {} 1E+02`, `got: {} +Inf`.
 - Число в форме Go `%E`: `1E+02`, `1.5E+02`, `1.6666666666666666E-01`, `+Inf`; `float()` в Python разбирает все эти формы, включая `+Inf`. Это полная точность float64.
-- **Пустой результат**: `got: nil`, но только если `exp_samples` не пуст. При `exp_samples: []` и пустом результате тест проходит, и блока в выводе нет вообще (код возврата 0), поэтому всегда подставлять заведомо неверный ожидаемый ряд, а отсутствие блока `expr:` считать сбоем раннера.
+- **Пустой результат**: `got: nil`, но только если `exp_samples` не пуст. При `exp_samples: []` и пустом результате тест проходит, и блока в stderr нет вообще (код возврата 0), поэтому всегда подставлять заведомо неверный ожидаемый ряд, а отсутствие блока `expr:` считать сбоем раннера.
 - Нативная гистограмма: `got: {labels} {{count:7 sum:8 counter_reset_hint:not_reset buckets:[4 2 1]}}`. Число вместо значения заменено текстом `{{...}}`, у `histogram_quantile`/`histogram_count` результат обычный float.
 - Строка `exp:` показывает `__name__` из `labels: 'x'` и в разборе не нужна.
 - Нотация рядов: `0+10x10 0+10x5` разворачивается инструментом (после `x10` идёт 11 точек, затем следующий отрезок), `_` — пропуск (на 3m вернулось последнее значение 2 в пределах lookback 5m), `{{schema:0 sum:5 count:4 buckets:[1 2 1]}}+{{...}}x5` — гистограммный ряд.
