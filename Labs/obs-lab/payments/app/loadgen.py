@@ -38,7 +38,7 @@ def plan_requests(
     planned = []
     for i in range(start_seq, start_seq + count):
         # сдвиг на каждый блок из MISS_EVERY запросов: промахи не залипают на одной цели
-        target = targets[(i + i // MISS_EVERY) % len(targets)]
+        target = targets[(i - i // MISS_EVERY) % len(targets)]
         if i % MISS_EVERY == MISS_EVERY - 1:
             planned.append(Request("GET", f"{target}/payments/missing-{uuid.uuid4().hex[:8]}"))
         else:

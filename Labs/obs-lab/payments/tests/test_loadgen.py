@@ -69,14 +69,14 @@ def test_target_trailing_slash_is_stripped() -> None:
     assert response.json()["targets"] == ["http://a:8000"]
 
 
-@pytest.mark.parametrize("target_count", [2, 4])
+@pytest.mark.parametrize("target_count", [2, 3, 4, 5])
 def test_plan_spreads_misses_across_targets(target_count: int) -> None:
     targets = [f"http://t{n}" for n in range(target_count)]
 
-    planned = plan_requests(400, targets, 1.0)
+    planned = plan_requests(400 * target_count, targets, 1.0)
 
     for target in targets:
         own = [r for r in planned if r.url.startswith(target + "/")]
         misses = [r for r in own if r.method == "GET"]
-        assert len(own) == 400 // target_count
-        assert len(misses) == 20 // target_count
+        assert len(own) == 400
+        assert len(misses) == 20
