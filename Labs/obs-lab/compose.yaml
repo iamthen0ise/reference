@@ -1,0 +1,98 @@
+# Стенд наблюдаемости: payments (3 варианта запуска), loadgen, Prometheus, cAdvisor, Grafana.
+# Наружу публикуются только Prometheus (127.0.0.1:19090) и Grafana (127.0.0.1:13000).
+name: obs-lab
+
+x-app-health: &app-health
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/metrics', timeout=3)"]
+    interval: 3s
+    timeout: 5s
+    retries: 20
+
+services:
+  # Один процесс: эталон. Админ-переключатели /admin/config работают только здесь.
+  payments:
+    build: ./payments
+    restart: unless-stopped
+    <<: *app-health
+
+  # Четыре воркера без multiprocess-режима: каждый скрейп попадает в случайный воркер, счётчики «прыгают».
+  payments-multi-broken:
+    build: ./payments
+    restart: unless-stopped
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
+    <<: *app-health
+
+  # Четыре воркера с multiprocess-режимом: /metrics собирает значения всех воркеров из файлов.
+  payments-multi:
+    build: ./payments
+    restart: unless-stopped
+    environment:
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prom-multiproc
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
+    <<: *app-health
+
+  loadgen:
+    build: ./payments
+    restart: unless-stopped
+    command: ["uvicorn", "app.loadgen:app", "--host", "0.0.0.0", "--port", "8000"]
+    <<: *app-health
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:19090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  # cAdvisor с privileged и доступом к docker.sock фактически управляет Docker: порт наружу не публикуется.
+  # Два сокета (Docker и containerd) нужны Docker 29 с containerd image store (см. spike).
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    restart: unless-stopped
+    privileged: true
+    devices: ["/dev/kmsg"]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  # Стенд без входа: анонимный Admin, пароля нет. Порт только на loopback.
+  grafana:
+    image: grafana/grafana:13.3.2
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:13000:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 30

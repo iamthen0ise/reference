@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
 logger = logging.getLogger(__name__)
@@ -111,6 +112,11 @@ def create_app() -> FastAPI:
                 await asyncio.gather(runner, *inflight, return_exceptions=True)
 
     app = FastAPI(lifespan=lifespan)
+
+    @app.get("/metrics")
+    async def metrics() -> Response:
+        # Стандартные process_* и python_* метрики: Prometheus скрейпит loadgen, как остальные сервисы.
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/admin/load")
     async def get_load() -> dict:
