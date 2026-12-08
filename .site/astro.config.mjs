@@ -127,7 +127,7 @@ const sidebar = [
       },
       {
         label: 'Observability',
-        items: pages('Бэкенд/Observability', ['Типы метрик Prometheus']),
+        items: pages('Бэкенд/Observability', ['Типы метрик Prometheus', 'PromQL на практике']),
       },
     ],
   },
