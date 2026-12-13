@@ -363,15 +363,12 @@ def my_pairwise(iterable):
         prev = x
 
 
-_missing = object()
-
-
 def my_groupby(iterable, key=None):
     key = key or (lambda x: x)
-    current_key, group = _missing, []
+    current_key, group = None, []
     for x in iterable:
         k = key(x)
-        if group and k != current_key:
+        if group and not (k is current_key or k == current_key):
             yield current_key, group
             group = []
         current_key = k
@@ -387,6 +384,8 @@ assert list(my_islice(range(2), 5)) == list(islice(range(2), 5))
 assert list(my_pairwise(data)) == list(pairwise(data))
 assert list(my_pairwise([])) == list(pairwise([]))
 assert list(my_groupby(data)) == [(k, list(g)) for k, g in groupby(data)]
+nan = float("nan")
+assert list(my_groupby([nan, nan])) == [(k, list(g)) for k, g in groupby([nan, nan])]
 
 it = iter(range(10))
 list(my_islice(it, 3))
@@ -403,7 +402,8 @@ ok
 - `my_islice` останавливается сразу после `stop`-го элемента. Если проверять `i > stop` перед `yield`, функция прочитает лишний элемент из чужого итератора, а настоящая `islice` так не делает.
 - `my_pairwise` на пустом входе ничего не отдаёт. `next(it)` без значения по умолчанию бросил бы `StopIteration` внутри генератора, а с 3.7 это превращается в `RuntimeError` (PEP 479).
 - `my_groupby` копит группу в список, поэтому у неё нет ловушки с пустыми группами, но и памяти она берёт на самую длинную группу. Настоящая `groupby` отдаёт ленивую группу и списка не строит.
-- Сравнение ключа — через `!=`, а не `is`: так же сравнивает и `groupby`. Метка `_missing` нужна, чтобы ключ `None` у первого элемента не путался с «группы ещё нет».
+- Ключи сравниваются как в `groupby`: сначала `is`, потом `==`. Только `!=` разбил бы `[nan, nan]` на две группы, потому что `nan != nan`, а `groupby` (на C) считает объект равным самому себе — отсюда проверка с `nan` в блоке.
+- Признак «группы ещё нет» — пустой `group`, а не значение `current_key`. Поэтому ключ `None` у первого элемента ничему не мешает, и отдельная метка не нужна.
 
 ## Что спросят дальше
 
